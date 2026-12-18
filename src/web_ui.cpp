@@ -118,8 +118,13 @@ static String jsonEsc(String s) {
 // ── Handlers (AsyncTCP task: never block) ─────────────────────────────────────
 
 void WebUI::_handleRoot(AsyncWebServerRequest* r) {
-    AsyncWebServerResponse* res =
-        r->beginResponse(200, "text/html", _authedReq(r) ? _generatePage() : _loginPage(false));
+    AsyncWebServerResponse* res = nullptr;
+    if (_authedReq(r)) {
+        size_t len = strlen_P(_dashboardHtml());
+        res = r->beginResponse(200, "text/html", (const uint8_t*)_dashboardHtml(), len);
+    } else {
+        res = r->beginResponse(200, "text/html", _loginPage(false));
+    }
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
 }
@@ -244,9 +249,18 @@ String WebUI::_statusJson() {
     j += "\"usbip\":" + _usbip.statusJson() + ",";
 
     // System
+#if defined(CONFIG_IDF_TARGET_ESP32S2)
+    const char* chip = "ESP32-S2";
+#elif defined(CONFIG_IDF_TARGET_ESP32S3)
+    const char* chip = "ESP32-S3";
+#else
+    const char* chip = "ESP32";
+#endif
     j += "\"sys\":{\"uptime\":"  + String(millis() / 1000)
        + ",\"heap\":"    + String(ESP.getFreeHeap())
-       + ",\"psram\":"   + String(ESP.getFreePsram()) + "}";
+       + ",\"psram\":"   + String(ESP.getFreePsram())
+       + ",\"name\":\""  + jsonEsc(DEVICE_NAME) + "\""
+       + ",\"chip\":\""  + chip + "\"}";
 
     j += "}";
     return j;
@@ -255,14 +269,13 @@ String WebUI::_statusJson() {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-String WebUI::_generatePage() {
-    String p = R"rawliteral(
-<!DOCTYPE html>
+const char* WebUI::_dashboardHtml() {
+    static const char kHtml[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>%DEVNAME%</title>
+<title>USB/IP Server</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0f172a;color:#e2e8f0;min-height:100vh}
@@ -308,7 +321,7 @@ input:focus,select:focus{outline:none;border-color:#3b82f6}
 <body>
 <div id="wsb" style="display:none;position:fixed;top:0;left:0;right:0;z-index:9;padding:6px 12px;background:#92400e;color:#fef3c7;font-size:.8rem;text-align:center">Live status disconnected - reconnecting... (reload the page if this persists)</div>
 <div class="wrap">
-<div style="display:flex;justify-content:space-between;align-items:center"><h1>%DEVNAME%</h1><button class="btn bs" onclick="logout()">Logout</button></div>
+<div style="display:flex;justify-content:space-between;align-items:center"><h1 id="dev-title">USB/IP Server</h1><button class="btn bs" onclick="logout()">Logout</button></div>
 
 <!-- ── USB device ─────────────────────────────────────────────────── -->
 <div class="card">
@@ -380,7 +393,7 @@ input:focus,select:focus{outline:none;border-color:#3b82f6}
 <pre id="logbox" style="background:#0f172a;border:1px solid #334155;border-radius:6px;padding:8px;font-size:.7rem;color:#cbd5e1;max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-all">Press Load to view (current boot + previous boots, survives crashes).</pre>
 </div>
 
-<div class="foot">%DEVNAME% · USB/IP Server · ESP32-S3</div>
+<div class="foot"><span id="foot-name">USB/IP Server</span> · USB/IP Server · <span id="foot-chip">ESP32</span></div>
 </div>
 
 <script>
@@ -467,6 +480,12 @@ function applyStatus(d) {
       Math.floor(u2/3600)+'h '+Math.floor((u2%3600)/60)+'m '+(u2%60)+'s';
     document.getElementById('s-heap').textContent  = (d.sys.heap/1024).toFixed(0)+' KB';
     document.getElementById('s-psram').textContent = (d.sys.psram/1024).toFixed(0)+' KB';
+    if (d.sys.name) {
+      document.title = d.sys.name;
+      document.getElementById('dev-title').textContent = d.sys.name;
+      document.getElementById('foot-name').textContent = d.sys.name;
+    }
+    if (d.sys.chip) document.getElementById('foot-chip').textContent = d.sys.chip;
 
 }
 
@@ -592,6 +611,5 @@ startWs();
 </body>
 </html>
 )rawliteral";
-    p.replace("%DEVNAME%", DEVICE_NAME);
-    return p;
+    return kHtml;
 }

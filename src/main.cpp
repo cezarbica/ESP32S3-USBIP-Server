@@ -1,6 +1,6 @@
 // =============================================================
 //  Generic USB/IP Server (device name set in .env)
-//  Hardware: ESP32-S3-N16R8 or ESP32-S3 Super Mini
+//  Hardware: ESP32-S3-N16R8, ESP32-S3 Super Mini, or ESP32-S2 Mini
 //
 //  Exposes one Full/Low-Speed USB device (any class)
 //  over WiFi via USB/IP so any PC on the network can attach it as if it were
@@ -21,6 +21,10 @@
 #include <esp_system.h>
 
 #include <EspUsbIpServer.h>
+
+#if defined(CONFIG_IDF_TARGET_ESP32S2) && USBIP_CORE != 0
+#error "ESP32-S2 is single-core: build with -DUSBIP_CORE=0"
+#endif
 
 #include "config.h"
 #include "applog.h"

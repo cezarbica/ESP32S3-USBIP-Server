@@ -32,7 +32,7 @@ private:
     void _handleRestart(AsyncWebServerRequest* r);
 
     String _statusJson();
-    String _generatePage();
+    static const char* _dashboardHtml();
     String _loginPage(bool failed);
 
     // Session auth

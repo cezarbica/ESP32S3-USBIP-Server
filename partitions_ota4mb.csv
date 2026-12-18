@@ -1,4 +1,4 @@
-# 4MB Flash (ESP32-S3 Super Mini) - dual OTA slots (1.9MB each) so ArduinoOTA works.
+# 4MB Flash (ESP32-S3 Super Mini / ESP32-S2 Mini) - dual OTA slots (1.9MB each) so ArduinoOTA works.
 # Name,     Type,  SubType,  Offset,    Size,
 nvs,        data,  nvs,      0x9000,    0x5000,
 otadata,    data,  ota,      0xe000,    0x2000,

@@ -43,12 +43,16 @@ High-Speed devices (the ESP32-S3 USB PHY is Full/Low Speed only).
 
 | Component | Details |
 |-----------|---------|
-| MCU | ESP32-S3-N16R8 (16 MB flash, 8 MB PSRAM) |
+| MCU | ESP32-S3-N16R8 (16 MB flash, 8 MB PSRAM), ESP32-S3 Super Mini (4 MB flash, 2 MB PSRAM), or WEMOS / LOLIN S2 Mini (ESP32-S2FN4R2, 4 MB flash, 2 MB PSRAM) |
 | USB | Onboard USB OTG port wired as USB Host |
-| LED | Status LED on GPIO 2 (configurable via `LED_PIN` in `.env`) |
+| LED | Status LED on GPIO 2 (DevKitC-1, configurable via `LED_PIN` in `.env`), WS2812 on GPIO 48 (S3 Super Mini), or GPIO 15 (S2 Mini) |
 
-Any ESP32-S3 DevKit-C board works. The firmware is tested on the **DevKitC-1**
-variant.
+Supported PlatformIO environments:
+- `esp32s3` / `esp32s3_ota` — ESP32-S3-N16R8 DevKitC-1
+- `esp32s3mini` / `esp32s3mini_ota` — ESP32-S3 Super Mini
+- `esp32s2mini` / `esp32s2mini_ota` — WEMOS / LOLIN S2 Mini
+
+> **Single-port boards (ESP32-S3 Super Mini & ESP32-S2 Mini):** The onboard USB-C port is wired directly to the USB OTG controller, so once flashed it runs in USB Host mode (no USB serial upload/monitor over that port). For subsequent flashes, use the `*_ota` environment, or hold `BOOT` (`0` on the S2 Mini) while pressing `RST` / plugging in to enter the ROM bootloader. You will also need an OTG adapter/power setup that supplies 5 V VBUS to the attached USB device.
 
 ## Setup
 
@@ -89,7 +93,7 @@ monitor_port = COM3
 ### 3 — Flash
 
 ```bash
-# Initial flash via USB cable
+# Initial flash via USB cable (replace esp32s3 with esp32s3mini or esp32s2mini if needed)
 pio run -e esp32s3 -t upload
 
 # Monitor serial output
@@ -153,7 +157,7 @@ Any standard USB/IP client works; the tray app just automates discovery and atta
 
 ## OTA updates (after first flash)
 
-After the first flash the `esp32s3_ota` environment uses the hostname and
+After the first flash the `esp32s3_ota` (or `esp32s3mini_ota` / `esp32s2mini_ota`) environment uses the hostname and
 password from `.env` automatically:
 
 ```bash

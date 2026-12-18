@@ -2,7 +2,7 @@
 
 // =============================================================
 // USB/IP Server Configuration
-// Hardware: ESP32-S3-N16R8 or ESP32-S3 Super Mini
+// Hardware: ESP32-S3-N16R8, ESP32-S3 Super Mini, or ESP32-S2 Mini
 //
 // Device-specific settings live in .env (see .env.template).
 // Run 'pio run' to auto-generate src/config_env.h from .env.
