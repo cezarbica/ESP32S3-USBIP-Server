@@ -1,6 +1,47 @@
 #include "web_ui.h"
 #include "applog.h"
 #include "persist_log.h"
+#include <esp_freertos_hooks.h>
+
+// ── CPU usage sampling (per-core FreeRTOS idle hook, task context only) ──────
+static volatile uint32_t s_idleCount[portNUM_PROCESSORS] = {};
+static uint32_t          s_prevIdle[portNUM_PROCESSORS]  = {};
+static uint32_t          s_idleMax[portNUM_PROCESSORS]   = {};
+static uint8_t           s_cpuPct[portNUM_PROCESSORS]    = {};
+
+static bool cpuIdleHook0() {
+    s_idleCount[0] = s_idleCount[0] + 1;
+    return false;
+}
+
+#if portNUM_PROCESSORS > 1
+static bool cpuIdleHook1() {
+    s_idleCount[1] = s_idleCount[1] + 1;
+    return false;
+}
+#endif
+
+static void cpuMonitorBegin() {
+    esp_register_freertos_idle_hook_for_cpu(cpuIdleHook0, 0);
+#if portNUM_PROCESSORS > 1
+    esp_register_freertos_idle_hook_for_cpu(cpuIdleHook1, 1);
+#endif
+}
+
+static void cpuMonitorUpdate(uint32_t elapsedMs) {
+    if (elapsedMs == 0) return;
+    for (int i = 0; i < portNUM_PROCESSORS; i++) {
+        uint32_t cur = s_idleCount[i];
+        uint32_t d   = cur - s_prevIdle[i];
+        s_prevIdle[i] = cur;
+        uint32_t rate = (uint32_t)(((uint64_t)d * 1000ULL) / elapsedMs);
+        if (rate > s_idleMax[i]) s_idleMax[i] = rate;
+        if (s_idleMax[i] > 0) {
+            uint32_t pct = (rate >= s_idleMax[i]) ? 0U : (100U - (rate * 100U) / s_idleMax[i]);
+            s_cpuPct[i] = (uint8_t)pct;
+        }
+    }
+}
 
 WebUI::WebUI(WiFiManager& wifi, UsbDevice& device, UsbIpServer& usbip)
     : _server(WEB_SERVER_PORT), _ws("/ws"), _wifi(wifi), _device(device), _usbip(usbip) {}
@@ -36,13 +77,17 @@ void WebUI::begin() {
         r->send(404, "text/plain", "Not Found");
     });
     _server.begin();
+    cpuMonitorBegin();
     debugI("Web Dashboard on port %d (status WebSocket at /ws)", WEB_SERVER_PORT);
 }
 
 void WebUI::task() {
     // Push the status once a second to whoever has the dashboard open.
-    if (millis() - _lastPush >= 1000) {
-        _lastPush = millis();
+    unsigned long now = millis();
+    if (now - _lastPush >= 1000) {
+        uint32_t elapsed = now - _lastPush;
+        _lastPush = now;
+        cpuMonitorUpdate(elapsed);
         _ws.cleanupClients();                      // drop dead sockets
         if (_ws.count() > 0) _ws.textAll(_statusJson());
     }
@@ -259,7 +304,12 @@ String WebUI::_statusJson() {
     j += "\"sys\":{\"uptime\":"  + String(millis() / 1000)
        + ",\"heap\":"    + String(ESP.getFreeHeap())
        + ",\"psram\":"   + String(ESP.getFreePsram())
-       + ",\"name\":\""  + jsonEsc(DEVICE_NAME) + "\""
+       + ",\"cpu\":[";
+    for (int i = 0; i < portNUM_PROCESSORS; i++) {
+        if (i) j += ",";
+        j += String(s_cpuPct[i]);
+    }
+    j += "],\"name\":\""  + jsonEsc(DEVICE_NAME) + "\""
        + ",\"chip\":\""  + chip + "\"}";
 
     j += "}";
@@ -376,6 +426,7 @@ input:focus,select:focus{outline:none;border-color:#3b82f6}
 <div class="card">
 <h2>System</h2>
 <div class="row"><span class="lbl">Uptime</span><span id="s-up" class="val">—</span></div>
+<div class="row"><span class="lbl">CPU</span><span id="s-cpu" class="val">—</span></div>
 <div class="row"><span class="lbl">Free RAM</span><span id="s-heap" class="val">—</span></div>
 <div class="row"><span class="lbl">Free PSRAM</span><span id="s-psram" class="val">—</span></div>
 <div class="brow" style="margin-top:10px">
@@ -480,6 +531,11 @@ function applyStatus(d) {
       Math.floor(u2/3600)+'h '+Math.floor((u2%3600)/60)+'m '+(u2%60)+'s';
     document.getElementById('s-heap').textContent  = (d.sys.heap/1024).toFixed(0)+' KB';
     document.getElementById('s-psram').textContent = (d.sys.psram/1024).toFixed(0)+' KB';
+    if (Array.isArray(d.sys.cpu) && d.sys.cpu.length) {
+      document.getElementById('s-cpu').textContent = d.sys.cpu.length === 1
+        ? d.sys.cpu[0] + '%'
+        : d.sys.cpu.map(function(v, i){ return 'C' + i + ': ' + v + '%'; }).join('  ·  ');
+    }
     if (d.sys.name) {
       document.title = d.sys.name;
       document.getElementById('dev-title').textContent = d.sys.name;
