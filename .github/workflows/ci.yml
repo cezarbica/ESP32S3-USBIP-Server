@@ -47,6 +47,24 @@ jobs:
       - name: Install cppcheck
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cppcheck
 
+      - name: Generate src/config_env.h from template
+        run: |
+          cp .env.template .env
+          python3 - <<'EOF'
+          import importlib.util, os
+          class FakeEnv:
+              def subst(self, s):
+                  return {"$PROJECT_DIR": os.getcwd(), "$PIOENV": "esp32s2mini"}.get(s, s)
+              def GetProjectOption(self, k, d=""):
+                  return d
+              def Replace(self, **kw):
+                  pass
+          spec = importlib.util.spec_from_file_location("load_env", "tools/load_env.py")
+          mod = importlib.util.module_from_spec(spec)
+          mod.Import = lambda name: setattr(mod, name, FakeEnv())
+          spec.loader.exec_module(mod)
+          EOF
+
       - name: Lint C++ (src)
         run: |
           cppcheck --std=c++17 \
