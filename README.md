@@ -1,6 +1,6 @@
-# ESP32-S3 USB/IP Bridge
+# ESP32-S3 / ESP32-S2 USB/IP Bridge
 
-Share one Full/Low-Speed (12 Mbps) USB device over the network using an ESP32-S3.
+Share one Full/Low-Speed (12 Mbps) USB device over the network using an ESP32-S3 or ESP32-S2 Mini.
 The firmware exposes the physical device over the
 [USB/IP protocol](https://usbip.sourceforge.net/), so Windows and Linux can attach
 it as a virtual USB device and use the real vendor driver. Printers, USB serial
@@ -8,7 +8,7 @@ adapters (CDC-ACM, CH340, FTDI), HID devices and similar work as if the device w
 plugged in directly.
 
 Not supported: hubs and more than one device, isochronous devices (audio, webcams),
-High-Speed devices (the ESP32-S3 USB PHY is Full/Low Speed only).
+High-Speed devices (the ESP32-S2/S3 USB PHY is Full/Low Speed only).
 
 ## Features
 
@@ -24,8 +24,8 @@ High-Speed devices (the ESP32-S3 USB PHY is Full/Low Speed only).
   overlapping network receive with the USB transfer.
 - **Safe unplug / detach.** Pending transfers are cancelled and completed in order (`CMD_UNLINK`
   semantics follow usbipdcpp); the device is released only after the host stack has finished with it.
-- **Operations.** Web dashboard with login (show/hide password), live status pushed over a WebSocket
-  (the page never polls), WiFi setup, USB/IP status and kick, OTA updates, and a crash-surviving log (RTC ring + LittleFS).
+- **Mesh-friendly WiFi selection.** Uses `WIFI_ALL_CHANNEL_SCAN` and `WIFI_CONNECT_AP_BY_SIGNAL` so the device picks the strongest AP/BSSID across mesh nodes instead of stopping at the first match, and logs the connected BSSID, channel, and RSSI.
+- **Operations.** Web dashboard served directly from flash (`PROGMEM`, zero heap copy) with login (show/hide password), live status pushed over a WebSocket (the page never polls) including per-core CPU usage, free heap/PSRAM, WiFi setup, USB/IP status and kick, OTA updates, and a crash-surviving log (RTC ring + LittleFS).
 
 ## How it works
 
@@ -50,7 +50,7 @@ High-Speed devices (the ESP32-S3 USB PHY is Full/Low Speed only).
 Supported PlatformIO environments:
 - `esp32s3` / `esp32s3_ota` — ESP32-S3-N16R8 DevKitC-1
 - `esp32s3mini` / `esp32s3mini_ota` — ESP32-S3 Super Mini
-- `esp32s2mini` / `esp32s2mini_ota` — WEMOS / LOLIN S2 Mini
+- `esp32s2mini` / `esp32s2mini_ota` — WEMOS / LOLIN S2 Mini (pinned to `pioarduino 51.03.07` / Arduino-ESP32 3.0.7 / ESP-IDF 5.1.4 because newer IDF 5.3+/6.x prebuilt `esp32s2` Arduino libs omit `usb/usb_host.h`; runs `EspUsbIpServer` tasks with `USBIP_CORE=0`)
 
 > **Single-port boards (ESP32-S3 Super Mini & ESP32-S2 Mini):** The onboard USB-C port is wired directly to the USB OTG controller, so once flashed it runs in USB Host mode (no USB serial upload/monitor over that port). For subsequent flashes, use the `*_ota` environment, or hold `BOOT` (`0` on the S2 Mini) while pressing `RST` / plugging in to enter the ROM bootloader. You will also need an OTG adapter/power setup that supplies 5 V VBUS to the attached USB device.
 
@@ -183,18 +183,31 @@ Logs (including the log from before a crash/reboot) are on the web dashboard
 | Slow blink (500 ms) | USB/IP client attached |
 | OFF | No WiFi |
 
+## Tests & CI
+
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and pull request:
+- **Unit tests & repo checks:** checks for unresolved merge conflict markers and runs host-side unit tests for `tools/load_env.py`:
+  ```bash
+  python3 -m unittest discover -s tests -v
+  ```
+- **Build matrix:** compiles `esp32s3`, `esp32s3mini`, and `esp32s2mini` with PlatformIO and verifies expected compiler flags (`-DBOARD_HAS_PSRAM`, and `-DUSBIP_CORE=0` on `esp32s2mini`).
+
 ## Project structure
 
 ```
 .
+├── .github/workflows/
+│   └── ci.yml            — GitHub Actions CI (unit tests + multi-board build matrix)
 ├── src/
 │   ├── main.cpp          — Setup, loop, OTA, watchdog
 │   ├── config.h          — Fixed protocol constants; includes config_env.h
 │   ├── config_env.h      — Auto-generated from .env (gitignored)
-│   ├── wifi_manager.h/.cpp — AP/Station WiFi with NVS credential storage
-│   ├── web_ui.h/.cpp     — HTTP dashboard + REST API (port 80)
+│   ├── wifi_manager.h/.cpp — AP/Station WiFi (strongest-AP scan) + NVS storage
+│   ├── web_ui.h/.cpp     — PROGMEM dashboard, WebSocket status, CPU usage, REST API
 │   ├── applog.h          — debugI/W/E macros → Serial + persistent log
 │   └── persist_log.h/.cpp — crash-surviving log (RTC ring + LittleFS)
+├── tests/
+│   └── test_load_env.py  — Host-side unit tests for tools/load_env.py
 ├── tools/
 │   └── load_env.py       — PlatformIO pre-build script; reads .env → config_env.h
 ├── .env                  — Your local config (gitignored — never commit)

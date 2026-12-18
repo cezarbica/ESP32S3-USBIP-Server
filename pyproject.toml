@@ -1,0 +1,11 @@
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# PlatformIO injects `Import` and `env` into pre-build scripts at runtime.
+"tools/load_env.py" = ["F821", "E402"]

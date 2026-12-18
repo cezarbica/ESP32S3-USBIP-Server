@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  unit-tests:
+    name: Unit tests & repo checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for unresolved merge conflict markers
+        run: |
+          if git grep -nE '^(<<<<<<<|=======|>>>>>>>)([[:space:]]|$)' -- . ':!.github/workflows/ci.yml'; then
+            echo "Unresolved merge conflict markers found."
+            exit 1
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
+  lint:
+    name: Lint (Ruff + cppcheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ruff
+        run: pip install ruff
+
+      - name: Lint Python (tools & tests)
+        run: ruff check tools tests
+
+      - name: Install cppcheck
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cppcheck
+
+      - name: Lint C++ (src)
+        run: |
+          cppcheck --std=c++17 \
+            -DPROGMEM= \
+            --enable=warning,performance,portability \
+            --inline-suppr \
+            --suppress=missingIncludeSystem \
+            --suppress=unusedFunction \
+            --error-exitcode=1 \
+            src
+
+  build:
+    name: Build (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        env:
+          - esp32s3
+          - esp32s3mini
+          - esp32s2mini
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-${{ runner.os }}-${{ matrix.env }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            pio-${{ runner.os }}-${{ matrix.env }}-
+            pio-${{ runner.os }}-
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Prepare .env from template
+        run: cp .env.template .env
+
+      - name: Build firmware
+        run: pio run -e ${{ matrix.env }}
+
+      - name: Verify expected build flags
+        run: |
+          pio run -e ${{ matrix.env }} -t compiledb
+          python3 - <<'EOF'
+          import json, os
+          env = os.environ["PIO_ENV"]
+          data = json.load(open("compile_commands.json"))
+          cmd = next(e["command"] for e in data if e["file"].endswith("src/main.cpp"))
+          assert "-DBOARD_HAS_PSRAM" in cmd, f"Missing -DBOARD_HAS_PSRAM in {env}"
+          if env == "esp32s2mini":
+              assert "-DUSBIP_CORE=0" in cmd, "Missing -DUSBIP_CORE=0 for esp32s2mini"
+          print(f"Verified flags for {env}")
+          EOF
+        env:
+          PIO_ENV: ${{ matrix.env }}
