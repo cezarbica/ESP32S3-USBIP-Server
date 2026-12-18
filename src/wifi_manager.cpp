@@ -9,7 +9,8 @@ void WiFiManager::begin() {
     if (_loadCredentials() && _ssid.length() > 0) {
         debugI("WiFi Connecting to '%s'...", _ssid.c_str());
         if (_connectStation()) {
-            debugI("WiFi Connected, IP: %s", getIP().c_str());
+            debugI("WiFi Connected, IP: %s (BSSID %s, ch %d, %d dBm)",
+                   getIP().c_str(), WiFi.BSSIDstr().c_str(), WiFi.channel(), WiFi.RSSI());
             return;
         }
         debugW("WiFi Connection failed, starting AP mode");
@@ -96,6 +97,8 @@ bool WiFiManager::_connectStation() {
     WiFi.persistent(false);         // we manage NVS ourselves
     WiFi.setAutoReconnect(true);    // stack retries after transient drops
     WiFi.mode(WIFI_STA);
+    WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);        // scan every mesh AP, not just first found
+    WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);    // pick the strongest BSSID
     WiFi.setHostname(_hostname.c_str());
     WiFi.begin(_ssid.c_str(), _password.c_str());
     for (int i = 0; i < 30 && WiFi.status() != WL_CONNECTED; i++) {
