@@ -9,3 +9,9 @@ src/config_env.h
 
 # Local helper scripts
 upload.ps1
+
+# Python cache
+__pycache__/
+
+# Local notes
+ideeas.md
